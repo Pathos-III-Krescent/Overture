@@ -1,9 +1,9 @@
 [package]
-name = "devsparkle/overture"
-description = "Source code management engine for Roblox"
-version = "2.2.4"
+name = "krescent/overture"
+description = "Krescent fork of devsparkle/overture (MIT) with a LoadLibrary double-resume guard"
+version = "2.2.5"
 license = "MIT"
-registry = "https://github.com/UpliftGames/wally-index"
+registry = "https://github.com/Pathos-III-Krescent/wally-index"
 realm = "shared"
 
 [dependencies]

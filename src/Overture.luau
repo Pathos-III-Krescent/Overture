@@ -241,12 +241,17 @@ end
 task.spawn(BindToTag, "oLibrary", function(Object)
 	Libraries[Object.Name] = Object
 	
-	for _, Cached in LibraryThreadCache do
+	-- Waiters are removed synchronously before resuming, so a duplicate tag can
+	-- never resume the same thread twice (it would be parked on a later yield by then)
+	for CacheIndex = #LibraryThreadCache, 1, -1 do
+		local Cached = LibraryThreadCache[CacheIndex]
+
 		if Object.Name == Cached.RequestedIndex then
-			task.defer(Cached.Thread, Object)
-			task.delay(1, function()
-				table.remove(LibraryThreadCache, table.find(LibraryThreadCache, Cached))
-			end)
+			table.remove(LibraryThreadCache, CacheIndex)
+
+			if coroutine.status(Cached.Thread) == "suspended" then
+				task.defer(Cached.Thread, Object)
+			end
 		end
 	end
 end)
