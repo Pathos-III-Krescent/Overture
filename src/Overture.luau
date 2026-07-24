@@ -1,9 +1,8 @@
 --!nonstrict
 --// Initialization
 
-const LogService = game:GetService("LogService")
-const RunService = game:GetService("RunService")
-const CollectionService = game:GetService("CollectionService")
+local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
 
 --[=[
 	@class Overture
@@ -18,17 +17,9 @@ const CollectionService = game:GetService("CollectionService")
 	Remember, all library names in Overture must be unique!
 	:::
 ]=]
-const Overture = {}
-
-const LibrarySignalCache = {}
-const Libraries: {[string]: ModuleScript} = {}
-
-const IsClient = RunService:IsClient()
-local IsDebug = (script:GetAttribute("Debug") == true)
-
---// Variables
-
-const YIELD_WARN_DELAY = 5
+local Overture = {}
+local LibraryThreadCache = {}
+local Libraries: {[string]: ModuleScript} = {}
 
 --// Functions
 
@@ -36,12 +27,7 @@ const YIELD_WARN_DELAY = 5
 	@within Overture
 	@ignore
 ]=]
-local function Retrieve(
-	InstanceName: string,
-	InstanceClass: string,
-	InstanceParent: Instance,
-	ForceWait: boolean?
-): Instance
+local function Retrieve(InstanceName: string, InstanceClass: string, InstanceParent: Instance, ForceWait: boolean?): Instance
 	if ForceWait and RunService:IsRunning() then
 		return InstanceParent:WaitForChild(InstanceName)
 	end
@@ -78,11 +64,12 @@ end
 	
 	@param Module -- The ModuleScript to require
 	@param NamedImports -- When provided, returns the named variables instead of the entire ModuleScript
+	@return any?
 ]=]
-local function RequireModule(Module: ModuleScript, NamedImports: { string }?): any?
+local function RequireModule(Module: ModuleScript, NamedImports: {string}?)
 	if NamedImports then
-		const Exports = require(Module)
-		const Imports = {}
+		local Exports = require(Module)
+		local Imports = {}
 		
 		for ImportIndex, ImportName in ipairs(NamedImports) do
 			Imports[ImportIndex] = Exports[ImportName]
@@ -127,40 +114,18 @@ end
 	@yields
 	@param Index -- The name of the ModuleScript
 	@param NamedImports -- When provided, returns the named variables instead of the entire ModuleScript
+	@return any?
 	
 	@error The library `Index` does not exist! -- Thrown on the server, if no ModuleScript exists with the given name.
 ]=]
-function Overture:LoadLibrary(Index: string, NamedImports: {string}?): any?
+function Overture:LoadLibrary(Index: string, NamedImports: {string}?)
 	if Libraries[Index] then
 		return RequireModule(Libraries[Index], NamedImports)
 	else
-		assert(IsClient, `The library "{Index}" does not exist!`)
+		assert(not RunService:IsServer(), "The library \"" .. Index .. "\" does not exist!")
 		
-		const CallStack = `{debug.traceback("Stack Begin")}Stack End`
-		local DebugThread: thread? do
-			if IsDebug then
-				DebugThread = task.delay(YIELD_WARN_DELAY, function()
-					LogService:Warn([[Infinite yield possible on 'Overture:LoadLibrary("{LibraryName}")']], {
-						LibraryName = Index
-					})
-					
-					for _, Line in string.split(CallStack, "\n") do
-						LogService:Info(Line)
-					end
-				end)
-			end
-		end
-		
-		LibrarySignalCache[Index] = (LibrarySignalCache[Index] or {})
-		table.insert(LibrarySignalCache[Index], coroutine.running())
-		
-		local Object = coroutine.yield()
-		
-		if DebugThread then
-			pcall(task.cancel, DebugThread)
-		end
-		
-		return RequireModule(Object, NamedImports)
+		table.insert(LibraryThreadCache, {Thread = coroutine.running(), RequestedIndex = Index, RequestedAt = time()})
+		return RequireModule(coroutine.yield(), NamedImports)
 	end
 end
 
@@ -180,9 +145,12 @@ end
 	@yields
 	@client
 	@param ... any
+	@return any?
 ]=]
-function Overture:LoadLibraryOnClient(...): any?
-	return if IsClient then self:LoadLibrary(...) else nil
+function Overture:LoadLibraryOnClient(...)
+	if RunService:IsClient() then
+		return self:LoadLibrary(...)
+	end
 end
 
 --[=[
@@ -200,9 +168,12 @@ end
 	
 	@server
 	@param ... any
+	@return any?
 ]=]
-function Overture:LoadLibraryOnServer(...): any?
-	return if IsClient then nil else self:LoadLibrary(...)
+function Overture:LoadLibraryOnServer(...)
+	if RunService:IsServer() then
+		return self:LoadLibrary(...)
+	end
 end
 
 --[=[
@@ -219,12 +190,12 @@ end
 	@param Parent -- An optional override parent Instance. Useful for retrieving dependencies.
 ]=]
 function Overture:Get(InstanceClass: string, InstanceName: string, Parent: Instance?): Instance
-	const SetFolder = (Parent or Retrieve(InstanceClass, "Folder", script, IsClient))
-	const Item = SetFolder:FindFirstChild(InstanceName)
+	local SetFolder = (Parent or Retrieve(InstanceClass, "Folder", script, RunService:IsClient()))
+	local Item = SetFolder:FindFirstChild(InstanceName)
 	
 	if Item then
 		return Item
-	elseif not IsClient or not RunService:IsRunning() then
+	elseif RunService:IsServer() or not RunService:IsRunning() then
 		return Retrieve(InstanceName, InstanceClass, SetFolder)
 	else
 		return SetFolder:WaitForChild(InstanceName)
@@ -263,28 +234,42 @@ end
 	@param Parent -- An optional override parent Instance. Useful for retrieving dependencies.
 ]=]
 function Overture:WaitFor(InstanceClass: string, InstanceName: string, Parent: Instance?): Instance
-	return (Parent or Retrieve(InstanceClass, "Folder", script, IsClient) :: any) --// silence linter
-		:WaitForChild(InstanceName, if IsClient then math.huge else nil) :: Instance
+	local IsClient = RunService:IsClient()
+	return (Parent or Retrieve(InstanceClass, "Folder", script, IsClient)):WaitForChild(InstanceName, if IsClient then math.huge else nil)
 end
 
 task.spawn(BindToTag, "oLibrary", function(Object)
 	Libraries[Object.Name] = Object
 	
-	if not LibrarySignalCache[Object.Name] then
-		return
+	-- Waiters are removed synchronously before resuming, so a duplicate tag can
+	-- never resume the same thread twice (it would be parked on a later yield by then)
+	for CacheIndex = #LibraryThreadCache, 1, -1 do
+		local Cached = LibraryThreadCache[CacheIndex]
+
+		if Object.Name == Cached.RequestedIndex then
+			table.remove(LibraryThreadCache, CacheIndex)
+
+			if coroutine.status(Cached.Thread) == "suspended" then
+				task.defer(Cached.Thread, Object)
+			end
+		end
 	end
-	
-	for _, Thread in LibrarySignalCache[Object.Name] do
-		task.spawn(Thread)
+end)
+
+task.spawn(function()
+	while script:GetAttribute("Debug") do
+		task.wait(1)
+		
+		for _, Cached in LibraryThreadCache do
+			if Cached.WarningEmitted then continue end
+			if (time() - Cached.RequestedAt) > 5 then
+				warn(string.format([[Infinite yield possible on Overture:LoadLibrary("%s").]], Cached.RequestedIndex))
+				Cached.WarningEmitted = true
+			end
+		end
 	end
-	
-	LibrarySignalCache[Object.Name] = nil
 end)
 
 --// Triggers
-
-script:GetAttributeChangedSignal("Debug"):Connect(function()
-	IsDebug = (script:GetAttribute("Debug") == true)
-end)
 
 return Overture

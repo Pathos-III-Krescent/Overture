@@ -6,6 +6,8 @@
 
 <!--moonwave-hide-before-this-line-->
 
+> **Krescent fork** — published as `krescent/overture` on the Pathos wally index. Based on upstream v2.2.4 with a `LoadLibrary` double-resume guard. Upstream project: [devSparkle/Overture](https://github.com/devSparkle/Overture) (MIT, © Ricardo Loureiro — see LICENSE).
+
 >**o·ver·ture**  
 >*/ˈōvərCHər,ˈōvərˌCHo͝or/*
 >

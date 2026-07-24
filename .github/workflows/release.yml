@@ -23,7 +23,7 @@ jobs:
     
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
       
       - name: Setup Rokit
         uses: CompeyDev/setup-rokit@v0.2.1
@@ -39,7 +39,7 @@ jobs:
     
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
       
       # Build steps
       - name: Setup Rokit
@@ -67,7 +67,7 @@ jobs:
     
     steps:
       - name: Download
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v7
         
       - uses: ncipollo/release-action@v1
         with:
@@ -85,10 +85,10 @@ jobs:
     
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
         
       - name: Setup Rokit
-        uses: CompeyDev/setup-rokit@v0.2.1
+        uses: CompeyDev/setup-rokit@v0.1.2
         with:
           cache: true
       
